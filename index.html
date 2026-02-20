@@ -21,7 +21,6 @@
         input[type="text"], select, textarea { width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 1rem; }
         input[type="text"]:focus, select:focus, textarea:focus { outline: 2px solid var(--primary-color); border-color: transparent; }
         
-        /* 編輯器高度設定 */
         #quill-editor { height: 400px; background: #fff; border-bottom-left-radius: 6px; border-bottom-right-radius: 6px; }
         .ql-toolbar { border-top-left-radius: 6px; border-top-right-radius: 6px; background: #f8fafc; }
 
@@ -80,7 +79,6 @@
 
     <script src="https://cdn.quilljs.com/1.3.6/quill.js"></script>
     <script>
-        // 1. 設定工具列，將 image 和 video 都加進來
         var toolbarOptions = [
             [{ 'header': [2, 3, false] }],
             ['bold', 'italic', 'underline', 'strike'],
@@ -91,7 +89,6 @@
             ['clean']
         ];
 
-        // 2. 初始化 Quill 編輯器，並掛載自訂的圖片與影片處理器
         var quill = new Quill('#quill-editor', {
             theme: 'snow',
             placeholder: '開始撰寫你的偉大故事...',
@@ -107,36 +104,40 @@
         });
 
         // ==========================================
-        // 🛠️ 自訂圖片處理邏輯 (避免 Base64 塞爆資料庫)
+        // 🛠️ 優化：Google Drive 圖片自動轉換器
         // ==========================================
         function imageHandler() {
             var range = this.quill.getSelection();
-            var value = prompt('🖼️ 請貼上「圖片網址」：\n(建議使用 GitHub 圖片連結，確保前端順利顯示)');
+            var value = prompt('🖼️ 請貼上「圖片網址」：\n(支援 Google Drive 圖片分享連結，系統會自動轉換！)');
             
             if (value) {
-                this.quill.insertEmbed(range.index, 'image', value, Quill.sources.USER);
+                var imageUrl = value;
+                // 判斷是否為 Google Drive 連結，若是則轉為 lh3 直連格式
+                if (value.includes('drive.google.com/file/d/')) {
+                    var match = value.match(/\/d\/([a-zA-Z0-9_-]+)/);
+                    if (match && match[1]) {
+                        imageUrl = 'https://lh3.googleusercontent.com/d/' + match[1];
+                    }
+                }
+                this.quill.insertEmbed(range.index, 'image', imageUrl, Quill.sources.USER);
             }
         }
 
         // ==========================================
-        // 🛠️ 自訂影片處理邏輯 (智慧轉換 Google Drive 與 YT)
+        // 🛠️ 優化：影片自動轉換器
         // ==========================================
         function videoHandler() {
             var range = this.quill.getSelection();
-            var value = prompt('🎬 請貼上「影片網址」：\n(支援 YouTube 網址或 Google Drive 分享連結)');
+            var value = prompt('🎬 請貼上「影片網址」：\n(支援 YouTube 或 Google Drive 分享連結)');
             
             if (value) {
                 var embedUrl = value;
-
-                // 判斷是否為 Google Drive 連結，若是則自動轉為 preview 格式
                 if (value.includes('drive.google.com/file/d/')) {
                     var match = value.match(/\/d\/([a-zA-Z0-9_-]+)/);
                     if (match && match[1]) {
                         embedUrl = 'https://drive.google.com/file/d/' + match[1] + '/preview';
                     }
-                } 
-                // 判斷是否為 YouTube 連結，若是則自動轉為 embed 格式
-                else if (value.includes('youtube.com/watch?v=')) {
+                } else if (value.includes('youtube.com/watch?v=')) {
                     var ytMatch = value.match(/v=([a-zA-Z0-9_-]+)/);
                     if (ytMatch && ytMatch[1]) {
                         embedUrl = 'https://www.youtube.com/embed/' + ytMatch[1];
@@ -147,14 +148,12 @@
                         embedUrl = 'https://www.youtube.com/embed/' + ytShortMatch[1];
                     }
                 }
-
-                // 將轉換好的影片網址插入編輯器
                 this.quill.insertEmbed(range.index, 'video', embedUrl, Quill.sources.USER);
             }
         }
 
-        // 🚨 GAS API 網址
-        const API_URL = 'https://script.google.com/macros/s/AKfycbyg_KwA5V3_Ws4wGaFaIKxvW5U3oWgL1Vimbe7pFOs0O5E58IHQweYSofRlN3Cs1EBs/exec';
+        // 🚨 GAS API 網址 (請確認這個網址是「最新部署版本」的網址)
+        const API_URL = 'https://script.google.com/macros/s/AKfycbzLbDFly6C0LnkICDfDeXQD8IgjzZE2ejDUuXYglGUXX-NX_okcAukpv0vLzOI6G9rB/exec';
 
         async function submitPost() {
             const title = document.getElementById('title').value.trim();
@@ -165,13 +164,9 @@
             
             const content = quill.root.innerHTML;
 
-            if (!title) {
-                alert("請填寫文章標題！");
-                return;
-            }
+            if (!title) { alert("請填寫文章標題！"); return; }
             if (quill.getText().trim().length === 0 && !content.includes('<img') && !content.includes('<iframe')) {
-                alert("文章內容不能為空！");
-                return;
+                alert("文章內容不能為空！"); return;
             }
 
             const btn = document.getElementById('submitBtn');
@@ -181,23 +176,27 @@
             const requestData = {
                 action: 'addPost',
                 payload: {
-                    title: title,
-                    category: category,
-                    author: author,
-                    excerpt: excerpt,
-                    content: content,
-                    isPremium: isPremium
+                    title: title, category: category, author: author,
+                    excerpt: excerpt, content: content, isPremium: isPremium
                 }
             };
 
             try {
                 const response = await fetch(API_URL, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // 避開 CORS
                     body: JSON.stringify(requestData)
                 });
 
-                const result = await response.json();
+                // 強化錯誤捕捉：確保後端回傳的是 JSON
+                const textResult = await response.text();
+                let result;
+                try {
+                    result = JSON.parse(textResult);
+                } catch (e) {
+                    console.error("伺服器回傳的內容不是 JSON:", textResult);
+                    throw new Error("伺服器回傳格式錯誤！請確定 GAS 已經『建立新版本』且權限設為『所有人』。");
+                }
 
                 if (result.success) {
                     alert('🎉 發佈成功！你的文章已經寫入資料庫了。');
@@ -206,7 +205,8 @@
                     alert('❌ 發佈失敗：' + result.error);
                 }
             } catch (error) {
-                alert('❌ 連線錯誤，請檢查網路或 API 設定：' + error);
+                alert('❌ 連線錯誤：\n\n' + error.message);
+                console.error(error);
             } finally {
                 btn.innerText = "🚀 立即發佈文章";
                 btn.disabled = false;
