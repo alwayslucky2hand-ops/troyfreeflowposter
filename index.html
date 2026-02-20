@@ -103,16 +103,12 @@
             }
         });
 
-        // ==========================================
-        // 🛠️ 優化：Google Drive 圖片自動轉換器
-        // ==========================================
+        // 🖼️ 處理圖片網址
         function imageHandler() {
             var range = this.quill.getSelection();
             var value = prompt('🖼️ 請貼上「圖片網址」：\n(支援 Google Drive 圖片分享連結，系統會自動轉換！)');
-            
             if (value) {
                 var imageUrl = value;
-                // 判斷是否為 Google Drive 連結，若是則轉為 lh3 直連格式
                 if (value.includes('drive.google.com/file/d/')) {
                     var match = value.match(/\/d\/([a-zA-Z0-9_-]+)/);
                     if (match && match[1]) {
@@ -123,13 +119,10 @@
             }
         }
 
-        // ==========================================
-        // 🛠️ 優化：影片自動轉換器
-        // ==========================================
+        // 🎬 處理影片網址
         function videoHandler() {
             var range = this.quill.getSelection();
             var value = prompt('🎬 請貼上「影片網址」：\n(支援 YouTube 或 Google Drive 分享連結)');
-            
             if (value) {
                 var embedUrl = value;
                 if (value.includes('drive.google.com/file/d/')) {
@@ -152,8 +145,8 @@
             }
         }
 
-        // 🚨 GAS API 網址 (請確認這個網址是「最新部署版本」的網址)
-        const API_URL = 'https://script.google.com/macros/s/AKfycbwsKB_IV0ZZJRKHJCAHxJIBykvhOR7DJN_7AxlQmEGZ-S97EkQf69THnbX6xz7roBM9/exec';
+        // 🚨 這是你最新的 API 網址，請確認部署後網址若有變更，這裡也要更新！
+        const API_URL = 'https://script.google.com/macros/s/AKfycbxa4TrHCNeK7KSaKx3oIynRFqApqWtmD3jy3_p3zPW6uew-aycWW5Z22BJPZX360BUs/exec';
 
         async function submitPost() {
             const title = document.getElementById('title').value.trim();
@@ -184,22 +177,20 @@
             try {
                 const response = await fetch(API_URL, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // 避開 CORS
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // 避開 CORS 阻擋
                     body: JSON.stringify(requestData)
                 });
 
-                // 強化錯誤捕捉：確保後端回傳的是 JSON
                 const textResult = await response.text();
                 let result;
                 try {
                     result = JSON.parse(textResult);
                 } catch (e) {
-                    console.error("伺服器回傳的內容不是 JSON:", textResult);
                     throw new Error("伺服器回傳格式錯誤！請確定 GAS 已經『建立新版本』且權限設為『所有人』。");
                 }
 
                 if (result.success) {
-                    alert('🎉 發佈成功！你的文章已經寫入資料庫了。');
+                    alert('🎉 發佈成功！你的文章已經正確寫入所有欄位了。');
                     window.location.href = 'index.html'; 
                 } else {
                     alert('❌ 發佈失敗：' + result.error);
