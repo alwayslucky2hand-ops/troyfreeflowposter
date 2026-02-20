@@ -80,24 +80,80 @@
 
     <script src="https://cdn.quilljs.com/1.3.6/quill.js"></script>
     <script>
-        // 初始化 Quill 編輯器
+        // 1. 設定工具列，將 image 和 video 都加進來
+        var toolbarOptions = [
+            [{ 'header': [2, 3, false] }],
+            ['bold', 'italic', 'underline', 'strike'],
+            [{ 'color': [] }, { 'background': [] }],
+            ['blockquote', 'code-block'],
+            [{ 'list': 'ordered'}, { 'list': 'bullet' }],
+            ['link', 'image', 'video'], 
+            ['clean']
+        ];
+
+        // 2. 初始化 Quill 編輯器，並掛載自訂的圖片與影片處理器
         var quill = new Quill('#quill-editor', {
             theme: 'snow',
             placeholder: '開始撰寫你的偉大故事...',
             modules: {
-                toolbar: [
-                    [{ 'header': [2, 3, false] }],
-                    ['bold', 'italic', 'underline', 'strike'],
-                    [{ 'color': [] }, { 'background': [] }],
-                    ['blockquote', 'code-block'],
-                    [{ 'list': 'ordered'}, { 'list': 'bullet' }],
-                    ['link', 'video'], // 暫時移除 'image'，之後教你怎麼整合雲端硬碟
-                    ['clean']
-                ]
+                toolbar: {
+                    container: toolbarOptions,
+                    handlers: {
+                        image: imageHandler,
+                        video: videoHandler
+                    }
+                }
             }
         });
 
-        // 🚨 記得替換成你自己的 GAS API 網址！(與 index.html 的相同)
+        // ==========================================
+        // 🛠️ 自訂圖片處理邏輯 (避免 Base64 塞爆資料庫)
+        // ==========================================
+        function imageHandler() {
+            var range = this.quill.getSelection();
+            var value = prompt('🖼️ 請貼上「圖片網址」：\n(建議使用 GitHub 圖片連結，確保前端順利顯示)');
+            
+            if (value) {
+                this.quill.insertEmbed(range.index, 'image', value, Quill.sources.USER);
+            }
+        }
+
+        // ==========================================
+        // 🛠️ 自訂影片處理邏輯 (智慧轉換 Google Drive 與 YT)
+        // ==========================================
+        function videoHandler() {
+            var range = this.quill.getSelection();
+            var value = prompt('🎬 請貼上「影片網址」：\n(支援 YouTube 網址或 Google Drive 分享連結)');
+            
+            if (value) {
+                var embedUrl = value;
+
+                // 判斷是否為 Google Drive 連結，若是則自動轉為 preview 格式
+                if (value.includes('drive.google.com/file/d/')) {
+                    var match = value.match(/\/d\/([a-zA-Z0-9_-]+)/);
+                    if (match && match[1]) {
+                        embedUrl = 'https://drive.google.com/file/d/' + match[1] + '/preview';
+                    }
+                } 
+                // 判斷是否為 YouTube 連結，若是則自動轉為 embed 格式
+                else if (value.includes('youtube.com/watch?v=')) {
+                    var ytMatch = value.match(/v=([a-zA-Z0-9_-]+)/);
+                    if (ytMatch && ytMatch[1]) {
+                        embedUrl = 'https://www.youtube.com/embed/' + ytMatch[1];
+                    }
+                } else if (value.includes('youtu.be/')) {
+                    var ytShortMatch = value.match(/youtu\.be\/([a-zA-Z0-9_-]+)/);
+                    if (ytShortMatch && ytShortMatch[1]) {
+                        embedUrl = 'https://www.youtube.com/embed/' + ytShortMatch[1];
+                    }
+                }
+
+                // 將轉換好的影片網址插入編輯器
+                this.quill.insertEmbed(range.index, 'video', embedUrl, Quill.sources.USER);
+            }
+        }
+
+        // 🚨 GAS API 網址
         const API_URL = 'https://script.google.com/macros/s/AKfycbyg_KwA5V3_Ws4wGaFaIKxvW5U3oWgL1Vimbe7pFOs0O5E58IHQweYSofRlN3Cs1EBs/exec';
 
         async function submitPost() {
@@ -107,25 +163,21 @@
             const excerpt = document.getElementById('excerpt').value.trim();
             const isPremium = document.getElementById('isPremium').checked;
             
-            // 抓取 Quill 編輯器裡面已經排版好的 HTML 原始碼！
             const content = quill.root.innerHTML;
 
-            // 簡單的防呆檢查
             if (!title) {
                 alert("請填寫文章標題！");
                 return;
             }
-            if (quill.getText().trim().length === 0) {
+            if (quill.getText().trim().length === 0 && !content.includes('<img') && !content.includes('<iframe')) {
                 alert("文章內容不能為空！");
                 return;
             }
 
-            // 改變按鈕狀態，防止重複點擊
             const btn = document.getElementById('submitBtn');
             btn.innerText = "⏳ 發佈中，請稍候...";
             btn.disabled = true;
 
-            // 準備要送給後端的資料
             const requestData = {
                 action: 'addPost',
                 payload: {
@@ -139,10 +191,8 @@
             };
 
             try {
-                // 發送 POST 請求給 GAS
                 const response = await fetch(API_URL, {
                     method: 'POST',
-                    // 使用 text/plain 可以避免瀏覽器嚴格的 CORS 阻擋問題
                     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                     body: JSON.stringify(requestData)
                 });
@@ -151,14 +201,13 @@
 
                 if (result.success) {
                     alert('🎉 發佈成功！你的文章已經寫入資料庫了。');
-                    window.location.href = 'index.html'; // 發佈成功後跳回部落格首頁
+                    window.location.href = 'index.html'; 
                 } else {
                     alert('❌ 發佈失敗：' + result.error);
                 }
             } catch (error) {
                 alert('❌ 連線錯誤，請檢查網路或 API 設定：' + error);
             } finally {
-                // 恢復按鈕狀態
                 btn.innerText = "🚀 立即發佈文章";
                 btn.disabled = false;
             }
